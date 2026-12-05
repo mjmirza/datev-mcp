@@ -115,6 +115,16 @@ export interface CheckedClient {
 }
 
 const ID_NAMES = ["client-id", "clientId", "consultantnumber-clientnumber"];
+// DATEV's three-part ClientId (consultant, client and base number), e.g. MyTax's 548615-2005-2005.
+const THREE_PART = "^([1-9]\\d{3,6})-([1-9]\\d{0,4})-([1-9]\\d{0,4}|0)$";
+
+/** The id shape the product's own permission check takes: three-part only where its spec declares DATEV's ClientId. */
+function idShape(product: string): { re: RegExp; example: string } {
+  const check = getOperation(CLIENT_CHECK[product] ?? "");
+  const pattern = (check?.params.find((p) => p.in === "path")?.schema as { pattern?: string } | undefined)?.pattern;
+  return pattern === THREE_PART ? { re: new RegExp(THREE_PART), example: "548615-2005-2005" } : { re: /^\d{4,7}-\d{1,5}$/, example: "455148-1" };
+}
+
 const placeholders = (op: Operation) => [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
 
 /** Who the URL actually targets: only the operation's own path placeholders count, never surplus parameters. */
@@ -209,7 +219,8 @@ export async function gateCall(op: Operation, pathParams: Record<string, unknown
   if (target.unknown !== undefined) throw new CallError(`${op.id} names its client as ${target.unknown}, which this server cannot check against DATEV's permission. Nothing was sent.`);
   const clientId = target.guid !== undefined ? await clientIdForGuid(op.product, target.guid, deps) : target.clientId;
   if (clientId === undefined) return undefined;
-  if (!/^\d{4,7}-\d{1,5}$/.test(clientId)) throw new CallError(`"${clientId}" is not a consultant-client number such as 455148-1. Nothing was sent.`);
+  const shape = idShape(op.product);
+  if (!shape.re.test(clientId)) throw new CallError(`"${clientId}" is not a consultant-client number such as ${shape.example}. Nothing was sent.`);
   const client = await checkClient(op.product, clientId, deps);
   if (target.guid !== undefined && client.guid !== undefined && client.guid !== target.guid)
     throw new CallError(`DATEV names a different GUID for client ${clientId} than ${target.guid}. Nothing was sent.`);

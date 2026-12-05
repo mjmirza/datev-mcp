@@ -60,7 +60,10 @@ const paramSchema = (op: Operation, name: string) => op.params.find((p) => p.in 
   | undefined;
 const isConstrained = (op: Operation, name: string) => {
   const s = paramSchema(op, name);
-  return !!s && (s.type === "integer" || !!s.pattern || s.format === "uuid" || s.maxLength !== undefined || (s as { minLength?: number }).minLength !== undefined);
+  // A length bound alone counts only when it rejects every odd value; a long maxLength leaves them valid.
+  const min = (s as { minLength?: number } | undefined)?.minLength;
+  const lengthRejectsAll = !!s && (s.maxLength !== undefined || min !== undefined) && ODD_VALUES.every((v) => (s.maxLength !== undefined && v.length > s.maxLength) || (min !== undefined && v.length < min));
+  return !!s && (s.type === "integer" || !!s.pattern || s.format === "uuid" || lengthRejectsAll);
 };
 const sharesSegment = (op: Operation, name: string) => (op.path.split("/").find((s) => s.includes(`{${name}}`))?.match(/\{/g) ?? []).length > 1;
 
@@ -71,7 +74,8 @@ function sampleFor(op: Operation, name: string): string {
   if (name === "clientNumber") return "1";
   const s = paramSchema(op, name);
   if (s?.type === "integer") return String(s.minimum ?? 1);
-  const pick = SAMPLE_CANDIDATES.find((c) => {
+  const example = (s as { example?: unknown } | undefined)?.example;
+  const pick = [...(typeof example === "string" ? [example] : []), ...SAMPLE_CANDIDATES].find((c) => {
     try {
       checkAgainstSchema(name, c, s);
       return !sharesSegment(op, name) || !c.includes("-");
