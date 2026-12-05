@@ -224,8 +224,8 @@ const CHECK_NAMES: Record<string, string> = {
 // Only the final bracket describeClient appends is translated. The name before it is DATEV's text.
 const who = (s: string) =>
   s
-    .replace(/^unnamed client(?=(?: \((?:consultant \d+)?(?:, )?(?:client \d+)?\))?$)/, "Mandant ohne Namen")
-    .replace(/ \((consultant \d+)?(, )?(client \d+)?\)$/, (all: string) => all.replace("consultant ", "Berater ").replace("client ", "Mandant "));
+    .replace(/^unnamed client(?=(?: \((?:consultant \d+)?(?:, )?(?:client \d+)?(?:, base \d+)?\))?$)/, "Mandant ohne Namen")
+    .replace(/ \((consultant \d+)?(, )?(client \d+)?(, base \d+)?\)$/, (all: string) => all.replace("consultant ", "Berater ").replace("client ", "Mandant ").replace("base ", "Basis "));
 
 // Single sentences the safety refusals are built from. A message no whole-message pattern matches is
 // translated sentence by sentence, so a new combination of known sentences still reaches the person in German.
@@ -279,7 +279,8 @@ const SENTENCES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^The client (\S+) is not in this login's DATEV client list\.$/, (m) => `Der Mandant ${m[1]} ist nicht in der DATEV-Mandantenliste dieser Anmeldung.`],
   [/^Please check it, or ask your administrator whether the data service is switched on, see (\S+?)\.$/, (m) => `Bitte prüfen Sie ihn oder fragen Sie Ihre Administration, ob der Datenservice freigeschaltet ist, siehe ${m[1]}.`],
   [/^(\S+) names its client as (.+), which this server cannot check against DATEV's permission\.$/, (m) => `${m[1]} nennt den Mandanten als ${m[2]}, was dieser Server nicht gegen die Freigabe bei DATEV prüfen kann.`],
-  [/^"(.+)" is not a consultant-client number such as 455148-1\.$/, (m) => `"${m[1]}" ist keine Berater-Mandanten-Nummer wie 455148-1.`],
+  [/^"(.+)" is not a consultant-client number such as ([\d-]+)\.$/, (m) => `"${m[1]}" ist keine Berater-Mandanten-Nummer wie ${m[2]}.`],
+  [/^"(.+)" is not a consultant-client-base number such as ([\d-]+)\.$/, (m) => `"${m[1]}" ist keine Berater-Mandanten-Basisnummer wie ${m[2]}.`],
   [/^DATEV names a different GUID for client (\S+) than (\S+)\.$/, (m) => `DATEV nennt für den Mandanten ${m[1]} eine andere GUID als ${m[2]}.`],
   [/^This client does not grant the report types (.+)\.$/, (m) => `Dieser Mandant gibt die Auswertungsarten ${m[1]} nicht frei.`],
   [/^Granted: (.+)\.$/, (m) => `Freigegeben: ${m[1] === "none" ? "keine" : m[1]}.`],

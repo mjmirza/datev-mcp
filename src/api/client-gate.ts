@@ -22,9 +22,9 @@ export const CLIENT_CHECK: Record<string, string> = {
 export const SETUP_LINK = "http://go.datev.de/datenservices-einrichten";
 
 /** How a person recognises the client: its name and numbers, never the technical id alone. */
-export function describeClient(c: Pick<CheckedClient, "name" | "consultant_number" | "client_number"> & { client_id?: string }): string {
+export function describeClient(c: Pick<CheckedClient, "name" | "consultant_number" | "client_number" | "base_number"> & { client_id?: string }): string {
   // The numbers sit in one final bracket, so a translation never has to guess what belongs to the name.
-  const nums = [c.consultant_number !== undefined && `consultant ${c.consultant_number}`, c.client_number !== undefined && `client ${c.client_number}`].filter(Boolean);
+  const nums = [c.consultant_number !== undefined && `consultant ${c.consultant_number}`, c.client_number !== undefined && `client ${c.client_number}`, c.base_number !== undefined && `base ${c.base_number}`].filter(Boolean);
   return `${c.name ?? "unnamed client"}${nums.length ? ` (${nums.join(", ")})` : ""}`;
 }
 
@@ -101,13 +101,15 @@ export function hideClientParams(params: Record<string, unknown> | undefined, id
 }
 
 /** The client as a person sees it in a preview: name and numbers, never the technical id. */
-export const shownClient = (c: CheckedClient) => ({ name: c.name, consultant_number: c.consultant_number, client_number: c.client_number });
+export const shownClient = (c: CheckedClient) => ({ name: c.name, consultant_number: c.consultant_number, client_number: c.client_number, ...(c.base_number !== undefined ? { base_number: c.base_number } : {}) });
 
 export interface CheckedClient {
   client_id: string;
   name?: string;
   consultant_number?: number;
   client_number?: number;
+  /** MyTax: the base number, the third part of DATEV's ClientId, which tells clients of one number apart. */
+  base_number?: number;
   /** hr-documents: the client's GUID as DATEV names it. */
   guid?: string;
   /** hr-payrollreports: the report types this client grants. */
@@ -115,6 +117,16 @@ export interface CheckedClient {
 }
 
 const ID_NAMES = ["client-id", "clientId", "consultantnumber-clientnumber"];
+// DATEV's three-part ClientId (consultant, client and base number), e.g. MyTax's 548615-2005-2005.
+const THREE_PART = "^([1-9]\\d{3,6})-([1-9]\\d{0,4})-([1-9]\\d{0,4}|0)$";
+
+/** The id shape the product's own permission check takes: three-part only where its spec declares DATEV's ClientId. */
+function idShape(product: string): { re: RegExp; kind: string; example: string } {
+  const check = getOperation(CLIENT_CHECK[product] ?? "");
+  const pattern = (check?.params.find((p) => p.in === "path")?.schema as { pattern?: string } | undefined)?.pattern;
+  return pattern === THREE_PART ? { re: new RegExp(THREE_PART), kind: "consultant-client-base", example: "548615-2005-2005" } : { re: /^\d{4,7}-\d{1,5}$/, kind: "consultant-client", example: "455148-1" };
+}
+
 const placeholders = (op: Operation) => [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
 
 /** Who the URL actually targets: only the operation's own path placeholders count, never surplus parameters. */
@@ -166,12 +178,15 @@ export async function checkClient(product: string, clientId: string, deps: CallD
     );
   }
   const b = r.body && typeof r.body === "object" && !Array.isArray(r.body) ? (r.body as Record<string, unknown>) : {};
+  // MyTax answers with client_name and the three-part id only, so the numbers come from that id.
+  const parts = /^(\d+)-(\d+)-(\d+)$/.exec(clientId);
   const types = b.document_types && typeof b.document_types === "object" ? (b.document_types as { access_granted?: unknown }) : undefined;
   const client: CheckedClient = {
     client_id: clientId,
-    name: typeof b.name === "string" ? b.name : typeof b.company_name === "string" ? b.company_name : undefined,
-    consultant_number: num(b.consultant_number ?? b.consultantNumber),
-    client_number: num(b.client_number ?? b.clientNumber),
+    name: typeof b.name === "string" ? b.name : typeof b.company_name === "string" ? b.company_name : typeof b.client_name === "string" ? b.client_name : undefined,
+    consultant_number: num(b.consultant_number ?? b.consultantNumber) ?? num(parts?.[1]),
+    client_number: num(b.client_number ?? b.clientNumber) ?? num(parts?.[2]),
+    ...(parts ? { base_number: Number(parts[3]) } : {}),
     ...(typeof b.client_guid === "string" ? { guid: b.client_guid } : {}),
     ...(Array.isArray(types?.access_granted) ? { access_granted: (types.access_granted as unknown[]).filter((x): x is string => typeof x === "string") } : {}),
   };
@@ -209,7 +224,8 @@ export async function gateCall(op: Operation, pathParams: Record<string, unknown
   if (target.unknown !== undefined) throw new CallError(`${op.id} names its client as ${target.unknown}, which this server cannot check against DATEV's permission. Nothing was sent.`);
   const clientId = target.guid !== undefined ? await clientIdForGuid(op.product, target.guid, deps) : target.clientId;
   if (clientId === undefined) return undefined;
-  if (!/^\d{4,7}-\d{1,5}$/.test(clientId)) throw new CallError(`"${clientId}" is not a consultant-client number such as 455148-1. Nothing was sent.`);
+  const shape = idShape(op.product);
+  if (!shape.re.test(clientId)) throw new CallError(`"${clientId}" is not a ${shape.kind} number such as ${shape.example}. Nothing was sent.`);
   const client = await checkClient(op.product, clientId, deps);
   if (target.guid !== undefined && client.guid !== undefined && client.guid !== target.guid)
     throw new CallError(`DATEV names a different GUID for client ${clientId} than ${target.guid}. Nothing was sent.`);
