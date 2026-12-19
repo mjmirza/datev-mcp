@@ -34,7 +34,7 @@
     "@types/node": "^26.6.6",
     "fast-check": "^4.10.2",
     "knip": "6.44.2",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "private": true
